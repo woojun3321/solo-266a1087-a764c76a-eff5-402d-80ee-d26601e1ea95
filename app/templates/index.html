@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDU 停电检修换线演练</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --line: #334155;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e;
+    --warn: #f59e0b; --bad: #ef4444; --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+         background:var(--bg); color:var(--text); font-size:14px; }
+  header { padding:16px 24px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:18px; }
+  header p { margin:6px 0 0; color:var(--muted); font-size:12px; }
+  main { max-width:1280px; margin:0 auto; padding:20px; display:grid; gap:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h2 { margin:0 0 12px; font-size:15px; display:flex; align-items:center; gap:8px; }
+  .card h2 .tag { font-size:11px; color:var(--muted); font-weight:normal; }
+  .grid { display:grid; gap:12px; }
+  .grid.pdu { grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); }
+  .grid.srv { grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); }
+  .entity { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .entity.target { border-color:var(--warn); box-shadow:0 0 0 1px var(--warn) inset; }
+  .entity h3 { margin:0 0 10px; font-size:13px; display:flex; justify-content:space-between; align-items:center; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 3px; }
+  input, select { width:100%; background:#0b1220; color:var(--text); border:1px solid var(--line);
+                  border-radius:6px; padding:7px 9px; font-size:13px; }
+  input:focus, select:focus { outline:none; border-color:var(--accent); }
+  .row { display:flex; gap:8px; }
+  .row > div { flex:1; }
+  button { background:var(--accent); color:#082f49; border:0; border-radius:6px; padding:9px 16px;
+           font-size:13px; font-weight:600; cursor:pointer; }
+  button.secondary { background:var(--panel2); color:var(--text); border:1px solid var(--line); }
+  button.danger { background:var(--bad); color:#fff; }
+  button.warn { background:var(--warn); color:#422006; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .btnrow { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+  .radios { display:flex; gap:16px; margin-top:6px; }
+  .radios label { display:flex; align-items:center; gap:6px; color:var(--text); margin:0; font-size:13px; }
+  .radios input { width:auto; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { padding:7px 8px; text-align:left; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:normal; }
+  .bar { background:#0b1220; border-radius:4px; height:8px; overflow:hidden; min-width:90px; }
+  .bar > i { display:block; height:100%; background:var(--ok); }
+  .bar > i.mid { background:var(--warn); }
+  .bar > i.high { background:var(--bad); }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:11px; }
+  .pill.target { background:#78350f; color:#fde68a; }
+  .pill.ok { background:#14532d; color:#bbf7d0; }
+  .pill.bad { background:#7f1d1d; color:#fecaca; }
+  .pill.purple { background:#4c1d95; color:#ddd6fe; }
+  .step { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:8px;
+          background:var(--panel2); }
+  .step.current { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .step.done { opacity:.55; }
+  .step .desc { font-weight:600; margin-bottom:6px; }
+  .step .meta { color:var(--muted); font-size:11.5px; }
+  .banner { padding:12px 14px; border-radius:8px; margin-bottom:12px; font-size:13px; }
+  .banner.error { background:#7f1d1d; color:#fecaca; border:1px solid #b91c1c; }
+  .banner.info { background:#0c4a6e; color:#bae6fd; border:1px solid #0369a1; }
+  .banner.warn { background:#78350f; color:#fde68a; border:1px solid #b45309; }
+  .banner.success { background:#14532d; color:#bbf7d0; border:1px solid #15803d; }
+  .muted { color:var(--muted); }
+  .mini { font-size:11.5px; }
+  .loadcell { display:flex; align-items:center; gap:8px; }
+  .disabled-mark { color:var(--bad); font-weight:700; }
+  .flash { animation:flash .6s ease; }
+  @keyframes flash { 0%{background:#0c4a6e;} 100%{background:var(--panel2);} }
+  .two-col { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:900px){ .two-col{grid-template-columns:1fr;} }
+  code { background:#0b1220; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PDU 停电检修 · 换线演练台</h1>
+  <p>填写 PDU 与服务器接线，选中待腾空 PDU；系统在“不断供、不过载、双路异 PDU、完工恢复双路”约束下排程，并支持逐步演练与插接失败续排。</p>
+</header>
+<main>
+
+  <!-- ============ 1. 配置区 ============ -->
+  <section class="card">
+    <h2>① 机柜配置 <span class="tag">最多 4 台 PDU / 4 台服务器</span></h2>
+    <div class="btnrow">
+      <button class="secondary" id="addPdu" type="button">＋ 添加 PDU</button>
+      <button class="secondary" id="addSrv" type="button">＋ 添加服务器</button>
+    </div>
+    <h3 style="margin:14px 0 6px;font-size:13px;">PDU（单选待腾空/停电检修的一台）</h3>
+    <div class="grid pdu" id="pduGrid"></div>
+    <h3 style="margin:14px 0 6px;font-size:13px;">服务器与电源线</h3>
+    <div class="grid srv" id="srvGrid"></div>
+
+    <div class="two-col" style="margin-top:14px;">
+      <div>
+        <label>排程优化目标</label>
+        <div class="radios">
+          <label><input type="radio" name="objective" value="moves" checked> 换线次数最少</label>
+          <label><input type="radio" name="objective" value="peak"> 峰值负载率最低</label>
+        </div>
+      </div>
+      <div style="display:flex;align-items:flex-end;">
+        <button id="btnPlan" style="width:100%;" type="button">生成换线方案</button>
+      </div>
+    </div>
+    <div id="configError"></div>
+  </section>
+
+  <!-- ============ 2. 方案区 ============ -->
+  <section class="card" id="planCard" hidden>
+    <h2>② 换线方案 <span class="tag" id="planMeta"></span></h2>
+    <div id="planBanner"></div>
+    <div id="planBody"></div>
+  </section>
+
+  <!-- ============ 3. 演练区 ============ -->
+  <section class="card" id="drillCard" hidden>
+    <h2>③ 逐步演练 <span class="tag">可模拟插接失败，停用插座后从实接状态续排</span></h2>
+    <div id="drillBanner"></div>
+    <div id="drillBody"></div>
+  </section>
+
+</main>
+
+<script>
+"use strict";
+
+/* ---------------- 默认示例配置 ---------------- */
+function defaultConfig() {
+  return {
+    target_pdu: 0,
+    pdus: [
+      { name: "PDU-A", rating: 2000, outlets: 4, disabled_outlets: [] },
+      { name: "PDU-B", rating: 2000, outlets: 4, disabled_outlets: [] },
+      { name: "PDU-C", rating: 2000, outlets: 4, disabled_outlets: [] }
+    ],
+    servers: [
+      { name: "服务器1", power: 1000, connections: [0, 1] },
+      { name: "服务器2", power: 800,  connections: [0, 1] }
+    ]
+  };
+}
+let config = defaultConfig();
+
+/* ---------------- 演练运行态 ---------------- */
+let plan = null;
+let drill = null;
+/* drill: {
+     stepIndex, phase: "idle"|"unplugged", liveState:[pdu|null...],
+     liveOutlets: {cordIdx:[pdu,outlet1based]}, extraDisabled:[[pdu,outlet]],
+     view: snapshot, blocked:bool, finished:bool, pending: {dstPdu,dstOutlet,cord}
+   } */
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------------- 配置区渲染 ---------------- */
+function renderConfig() {
+  $("addPdu").disabled = config.pdus.length >= 4;
+  $("addSrv").disabled = config.servers.length >= 4;
+
+  $("pduGrid").innerHTML = config.pdus.map((p, i) => `
+    <div class="entity ${config.target_pdu === i ? "target" : ""}">
+      <h3>PDU #${i + 1}
+        <label class="mini" style="margin:0;display:flex;align-items:center;gap:4px;">
+          <input type="radio" name="targetPdu" style="width:auto;"
+            ${config.target_pdu === i ? "checked" : ""} data-i="${i}"> 待腾空
+        </label>
+      </h3>
+      <label>名称</label>
+      <input value="${esc(p.name)}" data-k="name" data-pdu="${i}">
+      <div class="row">
+        <div><label>额定功率 (W)</label>
+          <input type="number" min="1" value="${p.rating}" data-k="rating" data-pdu="${i}"></div>
+        <div><label>插座数</label>
+          <input type="number" min="1" max="20" value="${p.outlets}" data-k="outlets" data-pdu="${i}"></div>
+      </div>
+      <label>已停用插座编号（逗号分隔，可选）</label>
+      <input value="${(p.disabled_outlets || []).join(",")}" data-k="disabled" data-pdu="${i}"
+             placeholder="例如 2,4">
+      <div class="btnrow" style="margin-bottom:0;">
+        <button class="danger mini" type="button" data-del-pdu="${i}"
+          ${config.pdus.length <= 1 ? "disabled" : ""}>删除该 PDU</button>
+      </div>
+    </div>`).join("");
+
+  $("srvGrid").innerHTML = config.servers.map((s, i) => {
+    const cordInputs = [0, 1].map((c) => {
+      if (c >= s.connections.length) return "";
+      const opts = [`<option value="" ${s.connections[c] === null ? "selected" : ""}>未插接（悬空）</option>`]
+        .concat(config.pdus.map((p, pi) =>
+          `<option value="${pi}" ${s.connections[c] === pi ? "selected" : ""}>${esc(p.name)}</option>`));
+      return `<div><label>${s.connections.length === 1 ? "电源线接至" : (c === 0 ? "A 路接至" : "B 路接至")}</label>
+        <select data-srv="${i}" data-cord="${c}">${opts.join("")}</select></div>`;
+    }).join("");
+    return `
+    <div class="entity">
+      <h3>服务器 #${i + 1}
+        <button class="danger mini" type="button" data-del-srv="${i}"
+          ${config.servers.length <= 1 ? "disabled" : ""}>删除</button>
+      </h3>
+      <div class="row">
+        <div style="flex:2"><label>名称</label>
+          <input value="${esc(s.name)}" data-sk="name" data-srv="${i}"></div>
+        <div style="flex:1"><label>功率 (W)</label>
+          <input type="number" min="1" value="${s.power}" data-sk="power" data-srv="${i}"></div>
+      </div>
+      <label>电源线数量</label>
+      <select data-sk="ncord" data-srv="${i}">
+        <option value="1" ${s.connections.length === 1 ? "selected" : ""}>单线（承担全功率）</option>
+        <option value="2" ${s.connections.length === 2 ? "selected" : ""}>双线（平摊功率，须异 PDU）</option>
+      </select>
+      <div class="row">${cordInputs}</div>
+    </div>`;
+  }).join("");
+}
+
+/* ---------------- 配置区事件 ---------------- */
+$("addPdu").onclick = () => {
+  config.pdus.push({ name: `PDU-${String.fromCharCode(65 + config.pdus.length)}`,
+                     rating: 2000, outlets: 4, disabled_outlets: [] });
+  renderConfig();
+};
+$("addSrv").onclick = () => {
+  config.servers.push({ name: `服务器${config.servers.length + 1}`,
+                        power: 1000, connections: [null, null] });
+  renderConfig();
+};
+$("pduGrid").addEventListener("input", (e) => {
+  const t = e.target;
+  const i = +t.dataset.pdu;
+  if (Number.isNaN(i)) return;
+  if (t.dataset.k === "name") config.pdus[i].name = t.value;
+  if (t.dataset.k === "rating") config.pdus[i].rating = t.value === "" ? "" : +t.value;
+  if (t.dataset.k === "outlets") {
+    config.pdus[i].outlets = t.value === "" ? "" : +t.value;
+    config.pdus[i].disabled_outlets = [];
+  }
+  if (t.dataset.k === "disabled") {
+    config.pdus[i].disabled_outlets = t.value.split(/[,，]/).map(x => parseInt(x.trim(), 10))
+      .filter(x => !Number.isNaN(x));
+  }
+});
+$("pduGrid").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.name === "targetPdu") { config.target_pdu = +t.dataset.i; renderConfig(); }
+});
+$("pduGrid").addEventListener("click", (e) => {
+  const t = e.target;
+  if (t.dataset.delPdu !== undefined) {
+    const idx = +t.dataset.delPdu;
+    config.pdus.splice(idx, 1);
+    config.servers.forEach(s => { s.connections = s.connections
+      .filter(p => p !== idx).map(p => (p === null || p < idx) ? p : p - 1); });
+    if (config.target_pdu >= config.pdus.length) config.target_pdu = 0;
+    renderConfig();
+  }
+});
+$("srvGrid").addEventListener("input", (e) => {
+  const t = e.target, i = +t.dataset.srv;
+  if (Number.isNaN(i) || !t.dataset.sk) return;
+  if (t.dataset.sk === "name") config.servers[i].name = t.value;
+  if (t.dataset.sk === "power") config.servers[i].power = t.value === "" ? "" : +t.value;
+});
+$("srvGrid").addEventListener("change", (e) => {
+  const t = e.target, i = +t.dataset.srv;
+  if (Number.isNaN(i)) return;
+  if (t.dataset.sk === "ncord") {
+    const n = +t.value;
+    const old = config.servers[i].connections;
+    config.servers[i].connections = n === 1 ? [old[0]] : [old[0] ?? null, old[1] ?? null];
+    renderConfig();
+  } else if (t.dataset.cord !== undefined) {
+    config.servers[i].connections[+t.dataset.cord] = t.value === "" ? null : +t.value;
+  }
+});
+$("srvGrid").addEventListener("click", (e) => {
+  const t = e.target;
+  if (t.dataset.delSrv !== undefined) {
+    config.servers.splice(+t.dataset.delSrv, 1);
+    renderConfig();
+  }
+});
+
+/* ---------------- 前端校验并收集配置 ---------------- */
+function collectConfig() {
+  const errs = [];
+  const pdus = config.pdus.map((p, i) => {
+    if (!Number.isInteger(p.rating) || p.rating <= 0) errs.push(`${p.name || "PDU" + (i+1)} 额定功率须为正整数`);
+    if (!Number.isInteger(p.outlets) || p.outlets <= 0) errs.push(`${p.name || "PDU" + (i+1)} 插座数须为正整数`);
+    const dis = (p.disabled_outlets || []).filter(o => !Number.isInteger(o) || o < 1 || o > p.outlets);
+    if (dis.length) errs.push(`${p.name} 存在越界的停用插座编号`);
+    if (new Set(p.disabled_outlets).size !== (p.disabled_outlets || []).length)
+      errs.push(`${p.name} 停用插座编号重复`);
+    return { name: p.name || `PDU${i+1}`, rating: p.rating, outlets: p.outlets,
+             disabled_outlets: p.disabled_outlets || [] };
+  });
+  const servers = config.servers.map((s, i) => {
+    if (!Number.isInteger(s.power) || s.power <= 0) errs.push(`${s.name || "服务器"+(i+1)} 功率须为正整数`);
+    const conns = s.connections.map(c => (c === null || c === undefined || c === "") ? null : +c);
+    if (conns.length === 2 && conns[0] !== null && conns[0] === conns[1])
+      errs.push(`${s.name} 的两根电源线不能接同一台 PDU`);
+    return { name: s.name || `服务器${i+1}`, power: s.power, connections: conns };
+  });
+  return {
+    error: errs,
+    payload: { pdus, servers, target_pdu: config.target_pdu }
+  };
+}
+
+/* ---------------- 通用请求 ---------------- */
+async function postJSON(url, body) {
+  const resp = await fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  return resp.json();
+}
+function showError(el, msg) {
+  el.innerHTML = msg ? `<div class="banner error" style="margin-top:10px;">${esc(msg)}</div>` : "";
+}
+
+/* ---------------- 快照渲染 ---------------- */
+function rateClass(r) { return r >= 1 ? "high" : r >= 0.8 ? "mid" : ""; }
+function barColor(r) { return r >= 1 ? "var(--bad)" : r >= 0.8 ? "var(--warn)" : "var(--ok)"; }
+
+function snapshotHTML(snap, title, disabledSet) {
+  const pduRows = snap.pdus.map((p, i) => {
+    const dis = disabledSet && disabledSet[i] && disabledSet[i].length
+      ? `<span class="disabled-mark">停用 #${disabledSet[i].map(o => o + 1).join(", #")}</span>` : "";
+    return `<tr>
+      <td>${esc(plan.pdu_names[i])}${i === plan.target_pdu ? ' <span class="pill target">待腾空</span>' : ""}</td>
+      <td><div class="loadcell">
+        <div class="bar"><i style="width:${Math.min(100, p.load_rate * 100)}%;background:${barColor(p.load_rate)}"></i></div>
+        <span>${p.load}W / ${config.pdus[i].rating}W</span>
+        <span class="${p.load_rate >= 1 ? "disabled-mark" : "muted"}">${(p.load_rate * 100).toFixed(1)}%</span>
+      </div></td>
+      <td>${p.used_outlets}/${p.capacity} ${dis}</td></tr>`;
+  }).join("");
+  const wireRows = snap.wiring.map(w => `<tr>
+      <td>${esc(w.cord)}</td>
+      <td>${w.pdu === null ? '<span class="pill bad">悬空（已拔下）</span>'
+        : `${esc(plan.pdu_names[w.pdu])} # ${w.outlet}${
+          disabledSet && disabledSet[w.pdu] && disabledSet[w.pdu].includes(w.outlet - 1)
+          ? ' <span class="disabled-mark">该插座已停用</span>' : ""}`}</td>
+    </tr>`).join("");
+  return `<div class="mini">
+    <div class="muted" style="margin-bottom:4px;">${esc(title)}</div>
+    <div class="two-col">
+      <table><thead><tr><th>PDU 负载</th><th>负载率</th><th>插座</th></tr></thead><tbody>${pduRows}</tbody></table>
+      <table><thead><tr><th>电源线</th><th>当前位置</th></tr></thead><tbody>${wireRows}</tbody></table>
+    </div></div>`;
+}
+
+function disabledSetFromPlan() {
+  // 以配置中的停用 + 演练中累计停用合并（拷贝，避免污染原配置）
+  const set = config.pdus.map(p => (p.disabled_outlets || []).slice().map(o => o - 1));
+  if (drill) {
+    drill.extraDisabled.forEach(([pi, o1]) => {
+      if (!set[pi].includes(o1 - 1)) set[pi].push(o1 - 1);
+    });
+  }
+  return set;
+}
+
+/* ---------------- 方案渲染 ---------------- */
+function renderPlan() {
+  $("planCard").hidden = false;
+  $("planMeta").textContent =
+    `目标：${plan.objective === "moves" ? "换线次数最少" : "峰值负载率最低"} · 扩展状态 ${plan.expanded_states}`;
+  const banner = $("planBanner");
+  const body = $("planBody");
+
+  if (!plan.feasible) {
+    banner.innerHTML = `<div class="banner error">无安全方案：${esc(plan.reason)}。当前接线保持不变，请调整配置后重新规划。</div>`;
+    body.innerHTML = snapshotHTML(plan.current_snapshot, "当前接线（已停止）", disabledSetFromPlan());
+    $("drillCard").hidden = true;
+    return;
+  }
+  banner.innerHTML = `<div class="banner success">
+    方案可行：共 <b>${plan.move_count}</b> 次换线，全程峰值负载率 <b>${(plan.peak_rate * 100).toFixed(1)}%</b>，
+    完工时待腾空 PDU 已清空、所有双线服务器恢复双路。</div>`;
+
+  const stepsHtml = plan.steps.map((st, i) => `
+    <div class="step" id="step-${i}">
+      <div class="desc">第 ${i + 1} 步 · ${esc(st.description)}</div>
+      <details><summary class="muted mini" style="cursor:pointer">查看本步接线与负载</summary>
+        <div style="margin-top:6px;">${snapshotHTML(st.before, "动作前", disabledSetFromPlan())}</div>
+        ${st.after_unplug ? `<div style="margin-top:6px;">${snapshotHTML(st.after_unplug, "拔线后（等待插接）", disabledSetFromPlan())}</div>` : ""}
+        <div style="margin-top:6px;">${snapshotHTML(st.after, "动作后", disabledSetFromPlan())}</div>
+      </details>
+    </div>`).join("");
+
+  body.innerHTML = `
+    <h3 style="font-size:13px;margin:12px 0 6px;">初始接线</h3>
+    ${snapshotHTML(plan.initial, "方案起点", disabledSetFromPlan())}
+    <h3 style="font-size:13px;margin:14px 0 6px;">步骤排程（${plan.steps.length} 个动作）</h3>
+    ${stepsHtml}
+    <h3 style="font-size:13px;margin:14px 0 6px;">完工接线</h3>
+    ${snapshotHTML(plan.final, "方案终点（检修 PDU 已腾空）", disabledSetFromPlan())}
+    <div class="btnrow">
+      <button id="btnStartDrill" type="button">▶ 开始逐步演练</button>
+    </div>`;
+  $("btnStartDrill").onclick = startDrill;
+}
+
+/* ---------------- 演练逻辑 ---------------- */
+function startDrill() {
+  const liveOutlets = {};
+  plan.initial.wiring.forEach((w, idx) => {
+    if (w.pdu !== null) liveOutlets[idx] = [w.pdu, w.outlet];
+  });
+  drill = {
+    stepIndex: 0, phase: "idle",
+    liveState: plan.initial.state.slice(),
+    liveOutlets,
+    extraDisabled: [],
+    view: plan.initial,
+    blocked: false, finished: false,
+    pending: null
+  };
+  $("drillCard").hidden = false;
+  renderDrill();
+  $("drillCard").scrollIntoView({ behavior: "smooth" });
+}
+
+function renderDrill() {
+  const card = $("drillCard"), bb = $("drillBanner"), body = $("drillBody");
+  const dis = disabledSetFromPlan();
+  let banner = "";
+  if (drill.blocked) {
+    banner = `<div class="banner error">⛔ 插接失败后续排：在当前实接状态下已无安全方案，演练停在当前接线，
+      不得强行操作。请人工介入（恢复该插座或调整检修计划）。</div>`;
+  } else if (drill.finished) {
+    banner = `<div class="banner success">✅ 演练完成：待腾空 PDU（${esc(plan.pdu_names[plan.target_pdu])}）已清空，
+      每台双线服务器均恢复双路供电，全程未断供、未过载。</div>`;
+  } else if (drill.phase === "unplugged") {
+    banner = `<div class="banner warn">⚠ 电源线已拔下并悬空，等待插接。模拟插接失败将停用目标插座并自动续排。</div>`;
+  } else {
+    banner = `<div class="banner info">演练进行中：第 ${drill.stepIndex + 1} / ${plan.steps.length} 步。
+      每次拔线后的中间态同样经过不断供、不过载校验。</div>`;
+  }
+  bb.innerHTML = banner;
+
+  let html = snapshotHTML(drill.view, "当前实接状态", dis);
+
+  if (drill.extraDisabled.length) {
+    html += `<div style="margin-top:8px;" class="mini">累计停用插座：
+      ${drill.extraDisabled.map(([pi, o]) => `<span class="pill bad">${esc(plan.pdu_names[pi])} #${o}</span>`).join(" ")}
+      </div>`;
+  }
+
+  if (!drill.blocked && !drill.finished) {
+    const step = plan.steps[drill.stepIndex];
+    const el = document.getElementById(`step-${drill.stepIndex}`);
+    if (el) { document.querySelectorAll(".step").forEach(s => s.classList.remove("current")); el.classList.add("current"); }
+
+    let controls = "";
+    if (step.action === "move") {
+      if (drill.phase === "idle") {
+        controls = `<button id="btnUnplug" type="button">🔌 执行拔线：${esc(step.cord)}（${esc(plan.pdu_names[step.src_pdu])} #${step.src_outlet}）</button>`;
+      } else {
+        controls = `
+          <button class="secondary" id="btnPlugOk" type="button">✔ 模拟插接成功：插入 ${esc(plan.pdu_names[step.dst_pdu])} #${step.dst_outlet}</button>
+          <button class="danger" id="btnPlugFail" type="button">✖ 模拟插接失败：停用 ${esc(plan.pdu_names[step.dst_pdu])} #${step.dst_outlet} 并续排</button>`;
+      }
+    } else if (step.action === "unplug") {
+      controls = `<button id="btnUnplug" type="button">🔌 执行拔线：${esc(step.cord)}（${esc(plan.pdu_names[step.src_pdu])} #${step.src_outlet}）</button>`;
+    } else {
+      controls = `
+        <button class="secondary" id="btnPlugOk" type="button">✔ 模拟插接成功：插入 ${esc(plan.pdu_names[step.dst_pdu])} #${step.dst_outlet}</button>
+        <button class="danger" id="btnPlugFail" type="button">✖ 模拟插接失败：停用 ${esc(plan.pdu_names[step.dst_pdu])} #${step.dst_outlet} 并续排</button>`;
+    }
+    html += `<div class="step current" style="margin-top:12px;">
+      <div class="desc">第 ${drill.stepIndex + 1} 步 · ${esc(step.description)}</div>
+      <div class="btnrow" style="margin-bottom:0;">${controls}</div></div>`;
+  }
+
+  html += `<div class="btnrow">
+    <button class="secondary" id="btnResetDrill" type="button">↺ 重置演练</button>
+  </div>`;
+  body.innerHTML = html;
+
+  $("btnResetDrill").onclick = () => { drill = null; $("drillBanner").innerHTML = ""; $("drillCard").hidden = true; };
+  const bu = $("btnUnplug"); if (bu) bu.onclick = doUnplug;
+  const bo = $("btnPlugOk"); if (bo) bo.onclick = doPlugSuccess;
+  const bf = $("btnPlugFail"); if (bf) bf.onclick = doPlugFail;
+}
+
+function currentStep() { return plan.steps[drill.stepIndex]; }
+
+function doUnplug() {
+  const step = currentStep();
+  drill.liveState[step.cord_index] = null;
+  delete drill.liveOutlets[step.cord_index];
+  if (step.action === "move" && step.after_unplug) {
+    drill.phase = "unplugged";
+    drill.view = step.after_unplug;
+    drill.pending = { cord: step.cord_index, dstPdu: step.dst_pdu, dstOutlet: step.dst_outlet };
+    renderDrill();
+  } else {
+    // 单纯拔线动作，或无独立悬空态的换线：拔完即推进到动作后状态
+    drill.phase = "idle";
+    drill.view = step.after;
+    advanceAfterAction(step);
+  }
+}
+
+function doPlugSuccess() {
+  const step = currentStep();
+  drill.liveState[step.cord_index] = step.dst_pdu;
+  drill.liveOutlets[step.cord_index] = [step.dst_pdu, step.dst_outlet];
+  drill.phase = "idle";
+  drill.pending = null;
+  drill.view = step.after;
+  advanceAfterAction(step);
+}
+
+async function doPlugFail() {
+  const step = currentStep();
+  const dstPdu = step.dst_pdu, dstOutlet = step.dst_outlet;
+  drill.extraDisabled.push([dstPdu, dstOutlet]);
+  drill.phase = "idle";
+  drill.pending = null;
+  // 线仍处于悬空；按实接状态 + 累计停用插座续排
+  const { payload } = collectConfig();
+  const body = {
+    config: payload,
+    objective: document.querySelector('input[name="objective"]:checked').value,
+    current_connections: drill.liveState,
+    current_outlets: drill.liveOutlets,
+    extra_disabled: drill.extraDisabled
+  };
+  $("drillBanner").innerHTML = `<div class="banner info">正在从实接状态重新搜索安全方案…</div>`;
+  let data;
+  try { data = await postJSON("/api/replan", body); }
+  catch (err) {
+    drill.blocked = true; drill.view = drill.view;
+    renderDrill();
+    $("drillBanner").innerHTML = `<div class="banner error">续排请求失败：${esc(err.message)}</div>`;
+    return;
+  }
+  if (!data.ok) {
+    drill.blocked = true;
+    renderDrill();
+    $("drillBanner").innerHTML = `<div class="banner error">续排被拒绝：${esc(data.error)} 演练停在当前接线。</div>`;
+    return;
+  }
+  plan = data.plan;
+  drill.stepIndex = 0;
+  if (!plan.feasible) {
+    drill.blocked = true;
+    drill.finished = false;
+    drill.view = plan.current_snapshot || drill.view;
+  } else {
+    drill.blocked = false;
+    drill.view = plan.initial;
+    // 若续排首动作就是插接某根悬空线，保持 idle，直接给成功/失败按钮
+  }
+  renderPlan();
+  renderDrill();
+}
+
+function advanceAfterAction(step) {
+  if (drill.stepIndex >= plan.steps.length - 1) {
+    drill.finished = true;
+    drill.stepIndex = plan.steps.length;
+    renderDrill();
+    return;
+  }
+  drill.stepIndex += 1;
+  renderDrill();
+}
+
+/* ---------------- 生成方案 ---------------- */
+$("btnPlan").onclick = async () => {
+  const { payload, error } = collectConfig();
+  if (error.length) { showError($("configError"), error.join("；")); return; }
+  showError($("configError"), "");
+  payload.objective = document.querySelector('input[name="objective"]:checked').value;
+  $("btnPlan").disabled = true;
+  try {
+    const data = await postJSON("/api/plan", payload);
+    if (!data.ok) { showError($("configError"), data.error); return; }
+    plan = data.plan;
+    drill = null;
+    renderPlan();
+  } catch (err) {
+    showError($("configError"), `请求失败：${err.message}`);
+  } finally {
+    $("btnPlan").disabled = false;
+  }
+};
+
+renderConfig();
+</script>
+</body>
+</html>
