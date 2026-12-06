@@ -79,7 +79,8 @@
 <body>
 <header>
   <h1>PDU 停电检修 · 换线演练台</h1>
-  <p>填写 PDU 与服务器接线，选中待腾空 PDU；系统在“不断供、不过载、双路异 PDU、完工恢复双路”约束下排程，并支持逐步演练与插接失败续排。</p>
+  <p>填写 PDU 与服务器接线，选中待腾空 PDU；系统在“不断供、不过载、双路异 PDU、完工恢复双路”约束下排程，并支持逐步演练与插接失败续排。
+     检修期间的失电核对请用 <a href="/outage" style="color:var(--accent);">断供告警回放页</a>。</p>
 </header>
 <main>
 
@@ -583,6 +584,16 @@ $("btnPlan").onclick = async () => {
   if (error.length) { showError($("configError"), error.join("；")); return; }
   showError($("configError"), "");
   payload.objective = document.querySelector('input[name="objective"]:checked').value;
+  // 供断供告警页复用配置表接线
+  try {
+    localStorage.setItem("pdu-drill-config", JSON.stringify({
+      target_pdu: payload.target_pdu,
+      pdus: payload.pdus.map(p => ({ name: p.name, rating: p.rating,
+        outlets: p.outlets, disabled_outlets: p.disabled_outlets })),
+      servers: payload.servers.map(s => ({ name: s.name, power: s.power,
+        connections: s.connections }))
+    }));
+  } catch (e) { /* 隐私模式等仅影响配置复用，不影响规划 */ }
   $("btnPlan").disabled = true;
   try {
     const data = await postJSON("/api/plan", payload);
